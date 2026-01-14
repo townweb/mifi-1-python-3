@@ -9,4 +9,5 @@ build/
 logs/
 *.cast~
 *.tmp
+.env
 .idea
