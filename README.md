@@ -16,23 +16,35 @@
 ## Установка и запуск
 ```bash
 make install           # установить зависимости
-make project           # запустить CLI: project --help
+make project           # интерактивный режим (REPL)
 make lint              # ruff check
 make test              # pytest
 make build             # сборка wheel/sdist
 make publish           # dry-run публикации
 ```
 
-## CLI команды (основные)
+## Режимы работы CLI
+
+### Интерактивный (REPL)
+Запуск: `poetry run project` (или `make project`).  
+Далее вводите команды без префикса `project`, например:
 - `register --username alice --password 1234`
 - `login --username alice --password 1234`
-- `logout`
-- `show-portfolio [--base USD]`
+- `show-portfolio`
 - `buy --currency BTC --amount 0.01`
-- `sell --currency BTC --amount 0.01 [--mode strict|compat]`
+- `sell --currency BTC --amount 0.01`
 - `get-rate --from BTC --to USD`
 - `update-rates [--source coingecko|exchangerate]`
 - `show-rates [--currency BTC] [--top 3] [--base EUR]`
+
+Служебные команды в REPL:  
+- `help` — показать справку  
+- `exit` / `quit` или Ctrl+D — выйти
+
+### One-shot (для скриптов/CI)
+`poetry run project register --username alice --password 1234`
+
+Все команды доступны в обоих режимах.
 
 ## Переменные окружения
 - `BASE_CURRENCY` (по умолчанию `USD`)

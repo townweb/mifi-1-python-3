@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 from prettytable import PrettyTable
 
+from valutatrade_hub.cli.repl import run_repl
 from valutatrade_hub.core.usecases import CoreService
 from valutatrade_hub.core.utils import format_money
 from valutatrade_hub.exceptions import ApiRequestError, CurrencyNotFoundError, InsufficientFundsError
@@ -27,7 +28,10 @@ def _fmt_dt(dt: datetime | None) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="project", description="ValutaTrade Hub")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd", required=False)
+
+    # Optional explicit REPL entrypoint
+    sub.add_parser("shell", help="Запустить интерактивный режим (REPL)")
 
     r = sub.add_parser("register", help="Register new user")
     r.add_argument("--username", required=True)
@@ -104,7 +108,6 @@ def _show_rates_filtered(settings: SettingsLoader, currency: str | None, top: in
             print(f"Курс для '{currency}' не найден в кеше.")
             return 0
 
-    # For --top: consider only crypto->USD pairs as "most expensive crypto"
     if top is not None:
         crypto_set = set(settings.crypto_currencies)
         rows = [r for r in rows if r[0].endswith("_USD") and r[0].split("_", 1)[0] in crypto_set]
@@ -115,20 +118,14 @@ def _show_rates_filtered(settings: SettingsLoader, currency: str | None, top: in
     tbl = PrettyTable()
     tbl.field_names = ["PAIR", f"RATE (base={base})"]
     for pair, rate in rows:
-        # If requested base != USD, attempt conversion where possible:
         shown = rate
-        if base != "USD":
-            # Convert X_USD to X_base using base_USD (stored as BASE_USD, i.e., 1 BASE in USD)
-            if pair.endswith("_USD"):
-                from_cur = pair.split("_", 1)[0]
-                base_pair = f"{base}_USD"
-                base_info = pairs.get(base_pair)
-                if base_info and isinstance(base_info.get("rate"), (int, float)) and float(base_info["rate"]) != 0.0:
-                    shown = rate / float(base_info["rate"])
-                    pair = f"{from_cur}_{base}"
-            else:
-                # cannot convert, keep original
-                pass
+        if base != "USD" and pair.endswith("_USD"):
+            from_cur = pair.split("_", 1)[0]
+            base_pair = f"{base}_USD"
+            base_info = pairs.get(base_pair)
+            if base_info and isinstance(base_info.get("rate"), (int, float)) and float(base_info["rate"]) != 0.0:
+                shown = rate / float(base_info["rate"])
+                pair = f"{from_cur}_{base}"
         tbl.add_row([pair, shown])
     print(tbl)
 
@@ -138,88 +135,111 @@ def _show_rates_filtered(settings: SettingsLoader, currency: str | None, top: in
     return 0
 
 
-def main() -> None:
+def dispatch(args: argparse.Namespace, core: CoreService, settings: SettingsLoader, storage: JsonStorage) -> None:
+    if args.cmd == "register":
+        print(core.register(username=args.username, password=args.password))
+        return
+    if args.cmd == "login":
+        print(core.login(username=args.username, password=args.password))
+        return
+    if args.cmd == "logout":
+        print(core.logout())
+        return
+    if args.cmd == "show-portfolio":
+        view = core.show_portfolio(base=args.base)
+        _print_portfolio(view)
+        return
+    if args.cmd == "buy":
+        res = core.buy(currency_code=args.currency, amount=args.amount, base=settings.base_currency)
+        if res.stale_rate:
+            print("Внимание: курс устарел. Рекомендуется выполнить update-rates.")
+        print(
+            f"Покупка выполнена: {res.amount:.4f} {res.currency_code} "
+            f"по курсу {res.rate:.2f} {res.base}/{res.currency_code}"
+        )
+        print(f"Списано: {format_money(res.cost_in_base or 0.0)} {res.base}")
+        print("Изменения в портфеле:")
+        print(f"- {res.currency_code}: было {res.before_balance:.4f} → стало {res.after_balance:.4f}")
+        if res.base_before is not None and res.base_after is not None:
+            print(f"- {res.base}: было {format_money(res.base_before)} → стало {format_money(res.base_after)}")
+        return
+    if args.cmd == "sell":
+        res = core.sell(currency_code=args.currency, amount=args.amount, base=settings.base_currency, mode=args.mode)
+        if res.stale_rate:
+            print("Внимание: курс устарел. Рекомендуется выполнить update-rates.")
+        print(
+            f"Продажа выполнена: {res.amount:.4f} {res.currency_code} "
+            f"по курсу {res.rate:.2f} {res.base}/{res.currency_code}"
+        )
+        print(f"Зачислено: {format_money(res.cost_in_base or 0.0)} {res.base}")
+        print("Изменения в портфеле:")
+        print(f"- {res.currency_code}: было {res.before_balance:.4f} → стало {res.after_balance:.4f}")
+        if res.base_before is not None and res.base_after is not None:
+            print(f"- {res.base}: было {format_money(res.base_before)} → стало {format_money(res.base_after)}")
+        return
+    if args.cmd == "get-rate":
+        lookup = core.get_rate(from_code=args.from_code, to_code=args.to_code)
+        if lookup.rate is None:
+            print(f"Курс {args.from_code.upper()}→{args.to_code.upper()} недоступен. Обновите курсы: update-rates")
+            return
+        st = " (устарел)" if lookup.stale else ""
+        print(
+            f"Курс {args.from_code.upper()}→{args.to_code.upper()}: {lookup.rate:.8f} "
+            f"(обновлено: {_fmt_dt(lookup.updated_at)}){st}"
+        )
+        if lookup.rate != 0:
+            inv = 1.0 / lookup.rate
+            print(f"Обратный курс {args.to_code.upper()}→{args.from_code.upper()}: {inv:.8f}")
+        return
+    if args.cmd == "update-rates":
+        cfg = ParserConfig.from_env()
+        ps = ParserStorage(rates_path=settings.rates_path, history_path=settings.exchange_rates_path, storage=storage)
+        clients = [CoinGeckoClient(cfg), ExchangeRateApiClient(cfg)]
+        updater = RatesUpdater(storage=ps, clients=clients)
+        report = updater.run_update(source=args.source)
+        if report.errors:
+            print("Update completed with errors. Check logs/parser.log for details.")
+        else:
+            print(f"Update successful. Total rates updated: {report.total_rates}. Last refresh: {report.last_refresh}")
+        return
+    if args.cmd == "show-rates":
+        return_code = _show_rates_filtered(settings, args.currency, args.top, args.base)
+        if return_code != 0:
+            raise SystemExit(return_code)
+        return
+    if args.cmd == "shell":
+        # handled in main
+        return
+    raise SystemExit(2)
+
+
+def _make_runner(core: CoreService, settings: SettingsLoader, storage: JsonStorage, parser: argparse.ArgumentParser) -> Callable[[list[str]], None]:
+    def run_one(argv_tokens: list[str]) -> None:
+        args = parser.parse_args(argv_tokens)
+        dispatch(args, core, settings, storage)
+
+    return run_one
+
+
+def main(argv: list[str] | None = None) -> None:
     configure_logging()
     settings = SettingsLoader()
     storage = JsonStorage()
     rate_cache = RateCache(rates_path=settings.rates_path, ttl_seconds=settings.rates_ttl_seconds, storage=storage)
     core = CoreService(settings=settings, storage=storage, rate_cache=rate_cache)
+
     parser = build_parser()
-    args = parser.parse_args()
+    parsed = parser.parse_args(argv)
+
+    runner = _make_runner(core=core, settings=settings, storage=storage, parser=parser)
+
+    if parsed.cmd is None or parsed.cmd == "shell":
+        print("ValutaTrade Hub REPL. Введите команды (help, exit/quit для выхода).")
+        run_repl(parser=parser, run_one=runner)
+        return
 
     try:
-        if args.cmd == "register":
-            print(core.register(username=args.username, password=args.password))
-            return
-        if args.cmd == "login":
-            print(core.login(username=args.username, password=args.password))
-            return
-        if args.cmd == "logout":
-            print(core.logout())
-            return
-        if args.cmd == "show-portfolio":
-            view = core.show_portfolio(base=args.base)
-            _print_portfolio(view)
-            return
-        if args.cmd == "buy":
-            res = core.buy(currency_code=args.currency, amount=args.amount, base=settings.base_currency)
-            if res.stale_rate:
-                print("Внимание: курс устарел. Рекомендуется выполнить update-rates.")
-            print(
-                f"Покупка выполнена: {res.amount:.4f} {res.currency_code} "
-                f"по курсу {res.rate:.2f} {res.base}/{res.currency_code}"
-            )
-            print(f"Списано: {format_money(res.cost_in_base or 0.0)} {res.base}")
-            print("Изменения в портфеле:")
-            print(f"- {res.currency_code}: было {res.before_balance:.4f} → стало {res.after_balance:.4f}")
-            if res.base_before is not None and res.base_after is not None:
-                print(f"- {res.base}: было {format_money(res.base_before)} → стало {format_money(res.base_after)}")
-            return
-        if args.cmd == "sell":
-            res = core.sell(currency_code=args.currency, amount=args.amount, base=settings.base_currency, mode=args.mode)
-            if res.stale_rate:
-                print("Внимание: курс устарел. Рекомендуется выполнить update-rates.")
-            print(
-                f"Продажа выполнена: {res.amount:.4f} {res.currency_code} "
-                f"по курсу {res.rate:.2f} {res.base}/{res.currency_code}"
-            )
-            print(f"Зачислено: {format_money(res.cost_in_base or 0.0)} {res.base}")
-            print("Изменения в портфеле:")
-            print(f"- {res.currency_code}: было {res.before_balance:.4f} → стало {res.after_balance:.4f}")
-            if res.base_before is not None and res.base_after is not None:
-                print(f"- {res.base}: было {format_money(res.base_before)} → стало {format_money(res.base_after)}")
-            return
-        if args.cmd == "get-rate":
-            lookup = core.get_rate(from_code=args.from_code, to_code=args.to_code)
-            if lookup.rate is None:
-                print(f"Курс {args.from_code.upper()}→{args.to_code.upper()} недоступен. Обновите курсы: update-rates")
-                return
-            st = " (устарел)" if lookup.stale else ""
-            print(
-                f"Курс {args.from_code.upper()}→{args.to_code.upper()}: {lookup.rate:.8f} "
-                f"(обновлено: {_fmt_dt(lookup.updated_at)}){st}"
-            )
-            # Show inverse if possible
-            if lookup.rate != 0:
-                inv = 1.0 / lookup.rate
-                print(f"Обратный курс {args.to_code.upper()}→{args.from_code.upper()}: {inv:.8f}")
-            return
-        if args.cmd == "update-rates":
-            cfg = ParserConfig.from_env()
-            ps = ParserStorage(rates_path=settings.rates_path, history_path=settings.exchange_rates_path, storage=storage)
-            clients = [CoinGeckoClient(cfg), ExchangeRateApiClient(cfg)]
-            updater = RatesUpdater(storage=ps, clients=clients)
-            report = updater.run_update(source=args.source)
-            if report.errors:
-                print("Update completed with errors. Check logs/parser.log for details.")
-            else:
-                print(f"Update successful. Total rates updated: {report.total_rates}. Last refresh: {report.last_refresh}")
-            return
-        if args.cmd == "show-rates":
-            return_code = _show_rates_filtered(settings, args.currency, args.top, args.base)
-            if return_code != 0:
-                raise SystemExit(return_code)
-            return
+        dispatch(parsed, core, settings, storage)
     except InsufficientFundsError as exc:
         print(str(exc))
     except CurrencyNotFoundError as exc:
