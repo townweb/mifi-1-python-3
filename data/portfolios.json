@@ -17,5 +17,21 @@
         "balance": 1000.0
       }
     }
+  },
+  {
+    "user_id": 3,
+    "wallets": {
+      "USD": {
+        "balance": 1000.0
+      }
+    }
+  },
+  {
+    "user_id": 4,
+    "wallets": {
+      "USD": {
+        "balance": 1000.0
+      }
+    }
   }
 ]

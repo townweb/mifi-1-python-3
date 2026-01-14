@@ -28,8 +28,8 @@ make publish           # dry-run публикации
 ### Интерактивный (REPL)
 Запуск: `poetry run project` (или `make project`).  
 Далее вводите команды без префикса `project`, например:
-- `register --username alice --password 1234`
-- `login --username alice --password 1234`
+- `register alice 1234` (или `register --username alice --password 1234`)
+- `login alice 1234`
 - `show-portfolio`
 - `buy --currency BTC --amount 0.01`
 - `sell --currency BTC --amount 0.01`

@@ -34,12 +34,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("shell", help="Запустить интерактивный режим (REPL)")
 
     r = sub.add_parser("register", help="Register new user")
-    r.add_argument("--username", required=True)
-    r.add_argument("--password", required=True)
+    r.add_argument("username", nargs="?", help="Username (positional)")
+    r.add_argument("password", nargs="?", help="Password (positional)")
+    r.add_argument("--username", "-u", dest="username_opt", help="Username (flag)")
+    r.add_argument("--password", "-p", dest="password_opt", help="Password (flag)")
 
     l = sub.add_parser("login", help="Login user")
-    l.add_argument("--username", required=True)
-    l.add_argument("--password", required=True)
+    l.add_argument("username", nargs="?", help="Username (positional)")
+    l.add_argument("password", nargs="?", help="Password (positional)")
+    l.add_argument("--username", "-u", dest="username_opt", help="Username (flag)")
+    l.add_argument("--password", "-p", dest="password_opt", help="Password (flag)")
 
     sub.add_parser("logout", help="Logout user")
 
@@ -137,10 +141,18 @@ def _show_rates_filtered(settings: SettingsLoader, currency: str | None, top: in
 
 def dispatch(args: argparse.Namespace, core: CoreService, settings: SettingsLoader, storage: JsonStorage) -> None:
     if args.cmd == "register":
-        print(core.register(username=args.username, password=args.password))
+        username = args.username or args.username_opt
+        password = args.password or args.password_opt
+        if not username or not password:
+            raise SystemExit("Укажите username и password (позиционно или через флаги --username/--password).")
+        print(core.register(username=username, password=password))
         return
     if args.cmd == "login":
-        print(core.login(username=args.username, password=args.password))
+        username = args.username or args.username_opt
+        password = args.password or args.password_opt
+        if not username or not password:
+            raise SystemExit("Укажите username и password (позиционно или через флаги --username/--password).")
+        print(core.login(username=username, password=password))
         return
     if args.cmd == "logout":
         print(core.logout())

@@ -12,5 +12,19 @@
     "hashed_password": "7b5ccc5d9bfc36aead3ca792aa92f28ee3f394f8a285766c900fcecaae9aa344",
     "salt": "8831a72c1dba5781",
     "registration_date": "2026-01-14T07:06:12.481196+00:00"
+  },
+  {
+    "user_id": 3,
+    "username": "yaroslav,",
+    "hashed_password": "ac3ffa9fc05dab2ef64616c74187f9c5eebde746415faa6b89c38cd90a8f4ae7",
+    "salt": "efc92b068b9cbbe3",
+    "registration_date": "2026-01-14T07:58:31.330570+00:00"
+  },
+  {
+    "user_id": 4,
+    "username": "yar",
+    "hashed_password": "908a94d9930ed68fbcf171869d1ca565edc91da23e432b54335c19ccbdf7d7db",
+    "salt": "a902f9a1c5d04e41",
+    "registration_date": "2026-01-14T08:00:43.897340+00:00"
   }
 ]
