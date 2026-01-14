@@ -1,0 +1,912 @@
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+finalproject_<фамилия>_<группа>/data/portfolios.json
+
+[]
+
+finalproject_<фамилия>_<группа>/data/rates.json
+
+{ "pairs": {}, "last_refresh": null }
+
+finalproject_<фамилия>_<группа>/data/exchange_rates.json
+
+[]
+
+finalproject_<фамилия>_<группа>/demo/demo.cast
+
+{"version": 2, "width": 100, "height": 30, "timestamp": 1760000000, "env": {"SHELL": "/bin/bash", "TERM": "xterm-
+256color"}} [0.20, "o", "$ project register --username alice --password 1234\r\nПользователь 'alice' зарегистрирован
+
+(id=1). Войдите: login --username alice --password 1234\r\n"] [1.00, "o", "$ project login --username alice --password
+1234\r\nВы вошли как 'alice'\r\n"] [1.80, "o", "$ project show-portfolio\r\nПортфель пользователя 'alice' (база:
+
+USD):\r\n- USD: 1000.00 → 1000.00 USD\r\n---------------------------------\r\nИТОГО: 1,000.00 USD\r\n"] [2.80, "o", "$
+
+project get-rate --from BTC --to USD\r\nКурс BTC→USD недоступен. Обновите курсы: update-rates\r\n"] [3.80, "o", "$ project
+
+update-rates\r\nINFO: Starting rates update...\r\nINFO: Fetching from CoinGecko... OK (3 rates)\r\nINFO: Fetching from
+
+ExchangeRate-API... OK (3 rates)\r\nUpdate successful. Total rates updated: 6. Last refresh: 2026-01-
+
+13T00:00:00Z\r\n"] [5.00, "o", "$ project buy --currency BTC --amount 0.01\r\nПокупка выполнена: 0.0100 BTC по курсу
+
+60000.00 USD/BTC\r\nСписано: 600.00 USD\r\nИзменения в портфеле:\r\n- BTC: было 0.0000 → стало 0.0100\r\n- USD: было
+
+1000.00 → стало 400.00\r\n"] [6.20, "o", "$ project sell --currency BTC --amount 0.02\r\nНедостаточно средств: доступно
+
+0.0100 BTC, требуется 0.0200 BTC\r\n"] [7.40, "o", "$ project sell --currency BTC --amount 0.005\r\nПродажа выполнена:
+
+0.0050 BTC по курсу 60000.00 USD/BTC\r\nЗачислено: 300.00 USD\r\nИзменения в портфеле:\r\n- BTC: было 0.0100 → стало
+
+0.0050\r\n- USD: было 400.00 → стало 700.00\r\n"] [8.80, "o", "$ project show-rates --top 2\r\nRates from cache (updated
+
+at 2026-01-13T00:00:00Z):\r\n- BTC_USD: 60000.0\r\n- ETH_USD: 3500.0\r\n"]
+
+Паĸет
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/init.py
+
+__all__ = ["__version__"] __version__ = "0.1.0"
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/exceptions.py
+
+from __future__ import annotations class ValutaTradeError(Exception): """Base domain
+exception.""" class InsufficientFundsError(ValutaTradeError): """Raised when a wallet does not have enough
+funds.""" def __init__(self, available: float, required: float, code: str) -> None: msg = ( f"Недостаточно средств:
+
+доступно {available:.4f} {code}, " f"требуется {required:.4f} {code}" ) super().__init__(msg) self.available =
+available self.required = required self.code = code class CurrencyNotFoundError(ValutaTradeError): """Raised when currency
+code is unknown / unsupported.""" def __init__(self, code: str) -> None: super().__init__(f"Неизвестная валюта
+'{code}'") self.code = code class ApiRequestError(ValutaTradeError): """Raised when external API call fails or rates
+cannot be obtained.""" def __init__(self, reason: str) -> None: super().__init__(f"Ошибка при обращении к внешнему
+API: {reason}") self.reason = reason
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/logging_config.py
+
+from __future__ import annotations import logging from logging.handlers import RotatingFileHandler from pathlib import Path f
+Path) -> None: path.mkdir(parents=True, exist_ok=True) def configure_logging() -> None: """Configure root logging +
+dedicated loggers with rotation.""" settings = SettingsLoader() log_dir = settings.log_dir _ensure_dir(log_dir) level =
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+1/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+settings.log_level fmt = "%(levelname)s %(asctime)s %(name)s %(message)s" datefmt = "%Y-%m-%dT%H:%M:%S%z" formatter =
+logging.Formatter(fmt=fmt, datefmt=datefmt) root = logging.getLogger() root.setLevel(level) # Avoid duplicate handlers if
+
+configure_logging called twice if root.handlers: return # Console handler ch = logging.StreamHandler() ch.setLevel(level)
+ch.setFormatter(formatter) root.addHandler(ch) # Core actions log actions_path = log_dir / "actions.log" ah =
+
+RotatingFileHandler(actions_path, maxBytes=512_000, backupCount=3, encoding="utf-8") ah.setLevel(level)
+ah.setFormatter(formatter) logging.getLogger("valutatrade.actions").addHandler(ah)
+logging.getLogger("valutatrade.actions").setLevel(level) logging.getLogger("valutatrade.actions").propagate = False #
+
+Parser log parser_path = log_dir / "parser.log" ph = RotatingFileHandler(parser_path, maxBytes=512_000, backupCount=3,
+
+encoding="utf-8") ph.setLevel(level) ph.setFormatter(formatter) logging.getLogger("valutatrade.parser").addHandler(ph)
+logging.getLogger("valutatrade.parser").setLevel(level) logging.getLogger("valutatrade.parser").propagate = False
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/decorators.py
+
+from __future__ import annotations import functools import logging from collections.abc import Callable from datetime import 
+
+timezone from typing import Any, ParamSpec, TypeVar P = ParamSpec("P") R = TypeVar("R") def _iso_now() -
+
+> str: return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z") def log_action(action: str) -
+> Callable[[Callable[P, R]], Callable[P, R]]: """ Log BUY/SELL/REGISTER/LOGIN actions. Must NOT swallow exceptions: logs
+
+then re-raises. """ logger = logging.getLogger("valutatrade.actions") def decorator(func: Callable[P, R]) -> Callable[P,
+R]: @functools.wraps(func) def wrapper(*args: P.args, **kwargs: P.kwargs) -> R: ctx: dict[str, Any] = { "timestamp":
+
+_iso_now(), "action": action, } # Best-effort
+
+context for key in ("username", "user_id", "currency_code", "amount", "rate", "base", "mode"): if key in kwargs: ctx[key]
+= kwargs[key] try: result = func(*args, **kwargs) ctx["result"]
+
+= "OK" logger.info(_format_log(ctx)) return result except Exception as exc: # noqa: BLE001 ctx["result"]
+= "ERROR" ctx["error_type"] = type(exc).__name__ ctx["error_message"] = str(exc)
+
+logger.info(_format_log(ctx)) raise return wrapper return decorator def _format_log(ctx: dict[str, Any]) -> str: # Human-
+readable stable format parts: list[str] = [ f"{ctx.get('timestamp')} {ctx.get('action')} result={ctx.get('result')}",
+
+] if "username" in ctx: parts.append(f"user='{ctx['username']}'") if "user_id" in ctx: parts.append(f"user_id=
+
+{ctx['user_id']}") if "currency_code" in ctx: parts.append(f"currency='{ctx['currency_code']}'") if "amount" in ctx:
+parts.append(f"amount={ctx['amount']}") if "rate" in ctx: parts.append(f"rate={ctx['rate']}") if "base" in ctx:
+
+parts.append(f"base='{ctx['base']}'") if "mode" in ctx: parts.append(f"mode='{ctx['mode']}'") if ctx.get("result")
+== "ERROR": parts.append(f"error_type={ctx.get('error_type')}") parts.append(f"error_message=
+
+{ctx.get('error_message')}") return " ".join(parts)
+
+Core Service
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/core/init.py
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/core/utils.py
+
+from __future__ import annotations import re from valutatrade_hub.exceptions import CurrencyNotFoundError _CURRENCY_RE =
+
+re.compile(r"^[A-Z0-9]{2,5}$") def validate_amount(amount: float) -> None: if not isinstance(amount,
+(int, float)) or amount <= 0: raise ValueError("'amount' должен быть положительным
+
+числом") def normalize_currency_code(code: str) -
+> str: if not isinstance(code, str): raise CurrencyNotFoundError(str(code)) code = code.strip().upper() if not code or "
+
+" in code or not _CURRENCY_RE.match(code): raise CurrencyNotFoundError(code) return code def format_money(value: float,
+
+digits: int = 2) -> str: return f"{value:,.{digits}f}"
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/core/models.py
+
+from __future__ import annotations import hashlib import secrets from dataclasses import dataclass from datetime import datet
+timezone from typing import Any from valutatrade_hub.exceptions import InsufficientFundsError def _utc_now() ->
+
+datetime: return datetime.now(timezone.utc) def _hash_password(password: str, salt: str) -> str: payload = (password +
+salt).encode("utf-8") return hashlib.sha256(payload).hexdigest() @dataclass(frozen=True) class UserInfo:
+
+user_id: int username: str registration_date: str class User: """System user with salted SHA-256 password hash. All fields
+
+are private.""" def __init__( self, user_id: int, username: str, hashed_password: str, salt: str, registration_date:
+datetime, ) -> None: if not username or not username.strip(): raise ValueError("Имя не может быть пустым") self._user_id
+
+= int(user_id) self._username = username.strip() self._hashed_password = hashed_password self._salt =
+salt self._registration_date = registration_date @property def user_id(self) -
+
+> int: return self._user_id @property def username(self) -> str: return self._username def get_user_info(self) ->
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+2/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+UserInfo: return UserInfo( user_id=self._user_id, username=self._username,
+
+registration_date=self._registration_date.replace(microsecond=0).isoformat(), ) def verify_password(self, password: str) -
+
+> bool: return _hash_password(password, self._salt) == self._hashed_password def change_password(self, new_password: str)
+-> None: if not isinstance(new_password, str) or len(new_password) < 4: raise ValueError("Пароль должен быть не короче 4
+
+символов") self._salt = secrets.token_hex(8) self._hashed_password =
+_hash_password(new_password, self._salt) @classmethod def create_new(cls, user_id: int, username: str, password: str) -
+
+> "User": if not isinstance(password, str) or len(password) < 4: raise ValueError("Пароль должен быть не короче 4
+символов") salt = secrets.token_hex(8) hashed = _hash_password(password, salt) return cls( user_id=user_id,
+
+username=username, hashed_password=hashed, salt=salt, registration_date=_utc_now(), ) def to_dict(self) -
+
+> dict[str, Any]: return { "user_id": self._user_id, "username": self._username, "hashed_password": self._hashed_password, "s
+} @classmethod def from_dict(cls, data: dict[str, Any]) -> "User": return cls( user_id=int(data["user_id"]),
+
+username=str(data["username"]), hashed_password=str(data["hashed_password"]), salt=str(data["salt"]),
+registration_date=datetime.fromisoformat(str(data["registration_date"])), ) class Wallet: """Wallet for a single
+
+currency.""" def __init__(self, currency_code: str, balance: float = 0.0) -> None: self._currency_code =
+currency_code self._balance = 0.0 self.balance = balance @property def currency_code(self) -
+
+> str: return self._currency_code @property def balance(self) -
+
+> float: return self._balance @balance.setter def balance(self, value: float) -> None: if not isinstance(value,
+(int, float)): raise ValueError("Баланс должен быть числом") if value < 0: raise ValueError("Баланс не может быть
+
+отрицательным") self._balance = float(value) def deposit(self, amount: float) -> None: if not isinstance(amount,
+(int, float)) or amount <= 0: raise ValueError("'amount' должен быть положительным числом") self._balance
+
++= float(amount) def withdraw(self, amount: float) -> None: if not isinstance(amount, (int, float)) or amount
+<= 0: raise ValueError("'amount' должен быть положительным числом") amount_f = float(amount) if self._balance <
+
+amount_f: raise InsufficientFundsError(self._balance, amount_f, self._currency_code) self._balance -=
+
+amount_f def get_balance_info(self) -> str: return f"
+{self._currency_code}: {self._balance:.4f}" class Portfolio: """Portfolio: a set of wallets for a user. Wallet keys are
+
+unique currency codes.""" def __init__(self, user_id: int, wallets: dict[str, Wallet] | None = None) -
+> None: self._user_id = int(user_id) self._wallets: dict[str, Wallet] = wallets or {} @property def user_id(self) -
+
+> int: return self._user_id @property def wallets(self) -> dict[str,
+Wallet]: return dict(self._wallets) def add_currency(self, currency_code: str) ->
+
+Wallet: if currency_code in self._wallets: return self._wallets[currency_code] wallet =
+Wallet(currency_code=currency_code, balance=0.0) self._wallets[currency_code] = wallet return wallet def get_wallet(self,
+
+currency_code: str) -> Wallet | None: return self._wallets.get(currency_code) def to_dict(self) -
+
+> dict[str, Any]: return { "user_id": self._user_id, "wallets": {code: {"balance": w.balance} for code,
+w in self._wallets.items()}, } @classmethod def from_dict(cls, data: dict[str, Any]) -> "Portfolio":
+
+wallets_raw: dict[str, Any] = dict(data.get("wallets") or {}) wallets: dict[str, Wallet] = {} for code,
+info in wallets_raw.items(): wallets[str(code)] = Wallet(currency_code=str(code),
+
+balance=float(info.get("balance", 0.0))) return cls(user_id=int(data["user_id"]), wallets=wallets)
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/core/currencies.py
+
+from __future__ import annotations from abc import ABC,
+
+abstractmethod from dataclasses import dataclass from valutatrade_hub.exceptions import CurrencyNotFoundError from valutatrad
+currency base class.""" def __init__(self, name: str, code: str) -
+
+> None: if not name or not name.strip(): raise ValueError("name must be non-empty") code =
+
+code.strip().upper() if not (2 <= len(code) <= 5) or " " in code: raise ValueError("code must be 2-5 uppercase chars
+without spaces") self.name = name.strip() self.code = code @abstractmethod def get_display_info(self) -
+
+> str: raise NotImplementedError class FiatCurrency(Currency): def __init__(self, name: str, code: str,
+
+issuing_country: str) -> None: super().__init__(name=name, code=code) self.issuing_country =
+
+issuing_country def get_display_info(self) -> str: return f"
+
+[FIAT] {self.code} — {self.name} (Issuing: {self.issuing_country})" class CryptoCurrency(Currency): def __init__(self,
+name: str, code: str, algorithm: str, market_cap: float) -> None: super().__init__(name=name, code=code) self.algorithm =
+
+algorithm self.market_cap = float(market_cap) def get_display_info(self) -> str: return f"
+
+[CRYPTO] {self.code} — {self.name} (Algo: {self.algorithm},
+
+MCAP: {self.market_cap:.2e})" @dataclass(frozen=True) class _CurrencySpec: kind: str name: str extra1: str extra2: float |
+
+ None = None def _build_registry() -> dict[str, Currency]: settings = SettingsLoader() # Minimal meaningful registry.
+Extend freely via env lists. fiat = { "USD": _CurrencySpec("fiat", "US Dollar", "United States"), "EUR":
+
+_CurrencySpec("fiat", "Euro", "Eurozone"), "GBP": _CurrencySpec("fiat", "Pound Sterling", "United Kingdom"), "RUB":
+
+_CurrencySpec("fiat", "Russian Ruble", "Russia"), } crypto = { "BTC": _CurrencySpec("crypto", "Bitcoin", "SHA-
+
+256", 1.12e12), "ETH": _CurrencySpec("crypto", "Ethereum", "Ethash", 4.50e11), "SOL":
+_CurrencySpec("crypto", "Solana", "PoH", 6.00e10), } allowed = set(settings.fiat_currencies) |
+
+ set(settings.crypto_currencies) | {settings.base_currency} reg: dict[str, Currency] = {} for code, spec in {**fiat,
+
+**crypto}.items(): if code not in allowed: continue if spec.kind == "fiat": reg[code] = FiatCurrency(name=spec.name,
+
+code=code, issuing_country=spec.extra1) else: reg[code] = CryptoCurrency( name=spec.name, code=code,
+
+algorithm=spec.extra1, market_cap=float(spec.extra2 or 0.0), ) return reg _REGISTRY: dict[str, Currency] |
+ None = None def get_currency(code: str) -> Currency: global _REGISTRY # noqa: PLW0603 if _REGISTRY is None: _REGISTRY =
+
+_build_registry() code_norm = str(code).strip().upper() cur =
+
+_REGISTRY.get(code_norm) if cur is None: raise CurrencyNotFoundError(code_norm) return cur
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+3/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/core/usecases.py
+
+from __future__ import annotations from dataclasses import dataclass from datetime import datetime,
+
+timezone from typing import Any from valutatrade_hub.decorators import log_action from valutatrade_hub.exceptions import ApiR
+
+CurrencyNotFoundError from valutatrade_hub.infra.rate_cache import RateCache,
+
+RateLookup from valutatrade_hub.infra.settings import SettingsLoader from valutatrade_hub.infra.storage import JsonStorage fr
+User from valutatrade_hub.core.utils import normalize_currency_code, validate_amount def _utc_now_iso() -
+
+> str: return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") @dataclass(frozen=True) cl
+
+user_id: int username: str logged_in_at: str @dataclass(frozen=True) class WalletLine:
+
+code: str balance: float value_in_base: float | None @dataclass(frozen=True) class PortfolioView:
+
+username: str base: str lines: list[WalletLine] total: float @dataclass(frozen=True) class TradeResult:
+currency_code: str amount: float base: str rate: float | None cost_in_base: float |
+
+ None before_balance: float after_balance: float base_before: float | None base_after: float |
+
+ None stale_rate: bool class CoreService: """Core business logic. CLI must only orchestrate calls
+
+here.""" def __init__(self, settings: SettingsLoader, storage: JsonStorage, rate_cache: RateCache) -> None: self._settings
+= settings self._storage = storage self._rate_cache = rate_cache self._users_path =
+
+settings.users_path self._portfolios_path = settings.portfolios_path self._session_path =
+
+settings.session_path self._storage.ensure_json(self._users_path, default=
+
+[]) self._storage.ensure_json(self._portfolios_path, default=[]) self._storage.ensure_json(self._session_path, default=
+
+{}) def _load_users(self) -> list[dict[str, Any]]: return list(self._storage.load_json(self._users_path, default=
+[])) def _save_users(self, users: list[dict[str, Any]]) -> None: self._storage.save_json(self._users_path,
+
+users) def _load_portfolios(self) -> list[dict[str, Any]]: return list(self._storage.load_json(self._portfolios_path,
+
+default=[])) def _save_portfolios(self, portfolios: list[dict[str, Any]]) -
+
+> None: self._storage.save_json(self._portfolios_path, portfolios) def _write_session(self, session: Session) -
+
+> None: self._storage.save_json(self._session_path, session.__dict__) def _read_session(self) -> Session | None: data
+= self._storage.load_json(self._session_path, default=
+
+{}) if not isinstance(data, dict) or not data.get("user_id") or not data.get("username"): return None return Session(user_id=
+
+username=str(data["username"]), logged_in_at=str(data["logged_in_at"])) def _require_session(self) -> Session: session
+
+= self._read_session() if session is None: raise PermissionError("Сначала выполните
+login") return session def _get_user_by_username(self, username: str) -> User |
+
+ None: for row in self._load_users(): if str(row.get("username")) ==
+
+username: return User.from_dict(row) return None def _get_user_by_id(self, user_id: int) -> User |
+
+ None: for row in self._load_users(): if int(row.get("user_id", -1))
+
+== int(user_id): return User.from_dict(row) return None def _get_portfolio_by_user_id(self, user_id: int) -> Portfolio:
+portfolios = self._load_portfolios() for row in portfolios: if int(row.get("user_id", -1))
+
+== int(user_id): return Portfolio.from_dict(row) # Create if missing return Portfolio(user_id=user_id, wallets=
+
+{}) def _upsert_portfolio(self, portfolio: Portfolio) -> None: portfolios = self._load_portfolios() updated = False for i,
+
+row in enumerate(portfolios): if int(row.get("user_id", -1)) == int(portfolio.user_id): portfolios[i] =
+portfolio.to_dict() updated = True break if not updated:
+
+portfolios.append(portfolio.to_dict()) self._save_portfolios(portfolios) @log_action("REGISTER") def register(self,
+
+username: str, password: str) -> str: username =
+
+username.strip() if self._get_user_by_username(username) is not None: return f"Имя пользователя '{username}' уже занято"
+
+users = self._load_users() next_id = (max((int(u["user_id"]) for u in users), default=0) + 1) if users else 1 user =
+User.create_new(user_id=next_id, username=username, password=password)
+
+users.append(user.to_dict()) self._save_users(users) # Create empty portfolio with initial base wallet portfolio =
+
+Portfolio(user_id=user.user_id, wallets={}) base = self._settings.base_currency
+
+portfolio.add_currency(base).deposit(self._settings.initial_usd_balance if base
+
+== "USD" else 0.0) self._upsert_portfolio(portfolio) return ( f"Пользователь '{username}' зарегистрирован (id=
+{user.user_id}). " f"Войдите: login --username {username} --password {password}" ) @log_action("LOGIN") def login(self,
+
+username: str, password: str) -> str: username = username.strip() user
+
+= self._get_user_by_username(username) if user is None: return f"Пользователь '{username}' не
+
+найден" if not user.verify_password(password): return "Неверный пароль" self._write_session(Session(user_id=user.user_id,
+username=user.username, logged_in_at=_utc_now_iso())) return f"Вы вошли как '{user.username}'" def logout(self) -
+
+> str: self._storage.save_json(self._session_path, {}) return "Вы вышли из системы" def show_portfolio(self, base: str |
+
+ None = None) -> PortfolioView: session = self._require_session() base_code =
+
+normalize_currency_code(base or self._settings.base_currency) get_currency(base_code) portfolio
+
+= self._get_portfolio_by_user_id(session.user_id) if portfolio.get_wallet(base_code) is None:
+portfolio.add_currency(base_code) self._upsert_portfolio(portfolio) lines: list[WalletLine] = [] total = 0.0 for code,
+
+wallet in sorted(portfolio.wallets.items(), key=lambda kv: kv[0]): value: float | None if code == base_code: value =
+
+wallet.balance else: lookup = self._safe_rate_lookup(code, base_code) value
+
+= None if lookup.rate is None else wallet.balance * lookup.rate lines.append(WalletLine(code=code, balance=wallet.balance,
+
+value_in_base=value)) if value is not None: total += value return PortfolioView(username=session.username, base=base_code,
+lines=lines, total=total) def _safe_rate_lookup(self, from_code: str, to_code: str) ->
+
+RateLookup: try: return self._rate_cache.get_rate(from_code,
+
+to_code) except CurrencyNotFoundError: raise except Exception as exc: # noqa:
+
+BLE001 raise ApiRequestError(str(exc)) from exc @log_action("BUY") def buy(self, currency_code: str, amount: float,
+base: str | None = None) -> TradeResult: session = self._require_session() amount_f = float(amount)
+
+validate_amount(amount_f) cur_code = normalize_currency_code(currency_code) base_code =
+
+normalize_currency_code(base or self._settings.base_currency) get_currency(cur_code) get_currency(base_code) portfolio
+
+= self._get_portfolio_by_user_id(session.user_id) base_wallet = portfolio.add_currency(base_code) target_wallet =
+
+portfolio.add_currency(cur_code) before = target_wallet.balance base_before = base_wallet.balance lookup
+= self._rate_cache.get_rate(cur_code, base_code) stale = lookup.stale if lookup.rate is None: raise ApiRequestError(f"Не
+
+удалось получить курс для {cur_code}→{base_code}") cost = amount_f * lookup.rate base_wallet.withdraw(cost)
+
+target_wallet.deposit(amount_f) self._upsert_portfolio(portfolio) return TradeResult( currency_code=cur_code,
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+4/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+amount=amount_f, base=base_code, rate=lookup.rate, cost_in_base=cost, before_balance=before,
+
+after_balance=target_wallet.balance, base_before=base_before, base_after=base_wallet.balance, stale_rate=stale,
+
+) @log_action("SELL") def sell(self, currency_code: str, amount: float, base: str | None = None, mode: str = "strict") ->
+
+TradeResult: session = self._require_session() amount_f = float(amount) validate_amount(amount_f) cur_code =
+normalize_currency_code(currency_code) base_code = normalize_currency_code(base or self._settings.base_currency) mode =
+
+(mode or "strict").strip().lower() get_currency(cur_code) get_currency(base_code) portfolio
+
+= self._get_portfolio_by_user_id(session.user_id) base_wallet = portfolio.add_currency(base_code) target_wallet =
+
+portfolio.add_currency(cur_code) before = target_wallet.balance base_before = base_wallet.balance lookup
+
+= self._rate_cache.get_rate(cur_code, base_code) stale = lookup.stale if lookup.rate is None: raise ApiRequestError(f"Не
+удалось получить курс для {cur_code}→{base_code}") if mode == "compat": # amount is interpreted as revenue in base
+
+currency units = amount_f / lookup.rate revenue = amount_f target_wallet.withdraw(units) else: units = amount_f revenue =
+
+units * lookup.rate target_wallet.withdraw(units)
+
+base_wallet.deposit(revenue) self._upsert_portfolio(portfolio) return TradeResult( currency_code=cur_code, amount=units,
+base=base_code, rate=lookup.rate, cost_in_base=revenue, before_balance=before, after_balance=target_wallet.balance,
+
+base_before=base_before, base_after=base_wallet.balance, stale_rate=stale, ) def get_rate(self, from_code: str,
+
+to_code: str) -> RateLookup: from_code = normalize_currency_code(from_code) to_code = normalize_currency_code(to_code)
+
+get_currency(from_code) get_currency(to_code) return self._rate_cache.get_rate(from_code, to_code)
+
+Infra
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/infra/init.py
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/infra/settings.py
+
+from __future__ import annotations import logging import os from pathlib import Path from dotenv import load_dotenv class Set
+
+Singleton settings loader: TTL, paths, lists, timeouts. Reads from env + defaults. .env is supported (file is in
+
+.gitignore). """ _instance: "SettingsLoader | None" = None def __new__(cls) -> "SettingsLoader": if cls._instance is None:
+
+cls._instance = super().__new__(cls) cls._instance._init_once() return cls._instance def _init_once(self) -> None:
+
+load_dotenv(override=False) self.reload() def reload(self) -> None: self._data_dir =
+Path(os.getenv("VALUTATRADE_DATA_DIR", "./data")).resolve() self._log_dir =
+
+Path(os.getenv("VALUTATRADE_LOG_DIR", "./logs")).resolve() self._rates_ttl_seconds
+
+= int(os.getenv("RATES_TTL_SECONDS", "300")) self._base_currency =
+
+os.getenv("BASE_CURRENCY", "USD").strip().upper() self._request_timeout
+
+= int(os.getenv("REQUEST_TIMEOUT", "10")) self._initial_usd_balance
+= float(os.getenv("INITIAL_USD_BALANCE", "1000.0")) self._fiat_currencies =
+
+_split_list(os.getenv("FIAT_CURRENCIES", "USD,EUR,GBP,RUB")) self._crypto_currencies =
+
+_split_list(os.getenv("CRYPTO_CURRENCIES", "BTC,ETH,SOL")) # Ensure dirs exist self._data_dir.mkdir(parents=True,
+
+exist_ok=True) self._log_dir.mkdir(parents=True, exist_ok=True) self._log_level =
+os.getenv("LOG_LEVEL", "INFO").strip().upper() def get(self, key: str, default: object | None = None) -> object |
+
+ None: return getattr(self, key, default) @property def data_dir(self) ->
+
+Path: return self._data_dir @property def log_dir(self) -> Path: return self._log_dir @property def log_level(self) -
+
+> int: return getattr(logging, self._log_level, logging.INFO) @property def rates_ttl_seconds(self) -
+
+> int: return self._rates_ttl_seconds @property def base_currency(self) -
+> str: return self._base_currency @property def request_timeout(self) -
+
+> int: return self._request_timeout @property def fiat_currencies(self) -> tuple[str,
+
+...]: return tuple(self._fiat_currencies) @property def crypto_currencies(self) -> tuple[str,
+
+...]: return tuple(self._crypto_currencies) @property def initial_usd_balance(self) -
+
+> float: return self._initial_usd_balance @property def users_path(self) -> Path: return self._data_dir
+/ "users.json" @property def portfolios_path(self) -> Path: return self._data_dir
+
+/ "portfolios.json" @property def rates_path(self) -> Path: return self._data_dir
+
+/ "rates.json" @property def exchange_rates_path(self) -> Path: return self._data_dir
+
+/ "exchange_rates.json" @property def session_path(self) -> Path: return self._data_dir
+/ "session.json" def _split_list(raw: str) -> list[str]: out: list[str] = [] for item in raw.split(","): v =
+
+item.strip().upper() if v: out.append(v) return out
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/infra/storage.py
+
+from __future__ import annotations import json import os import tempfile from pathlib import Path from typing import Any clas
+
+JSON storage with atomic writes (tmp -> fsync -> replace).""" def ensure_json(self, path: Path, default: Any) -> None:
+
+path.parent.mkdir(parents=True, exist_ok=True) if not path.exists(): self.save_json(path, default) return # If file exists
+
+but empty/corrupt -> reset to default try: _ = self.load_json(path, default=default) except Exception: # noqa:
+BLE001 self.save_json(path, default) def load_json(self, path: Path, default: Any) -
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+5/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+> Any: if not path.exists(): return default text = path.read_text(encoding="utf-
+
+8").strip() if not text: return default try: return json.loads(text) except json.JSONDecodeError: return default def save_jso
+
+path: Path, data: Any) -> None: path.parent.mkdir(parents=True, exist_ok=True) payload = json.dumps(data,
+
+ensure_ascii=False, indent=2) self._atomic_write_text(path, payload + "\n") def _atomic_write_text(self, path: Path,
+text: str) -> None: dir_path = path.parent dir_path.mkdir(parents=True, exist_ok=True) fd, tmp_name =
+
+tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(dir_path)) tmp_path =
+
+Path(tmp_name) try: with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(text) f.flush() os.fsync(f.fileno())
+
+os.replace(tmp_path, path) finally: if tmp_path.exists(): try: tmp_path.unlink() except OSError: pass
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/infra/rate_cache.py
+
+from __future__ import annotations from dataclasses import dataclass from datetime import datetime,
+
+timezone from pathlib import Path from typing import Any from valutatrade_hub.exceptions import CurrencyNotFoundError from va
+
+rate: float | None updated_at: datetime | None source: str | None stale: bool def _parse_dt(value: str | None) -> datetime
+| None: if not value: return None try: v =
+
+value.replace("Z", "+00:00") return datetime.fromisoformat(v) except ValueError: return None def _utc_now() ->
+datetime: return datetime.now(timezone.utc) class RateCache: """Reads/validates rates.json, checks TTL, returns rate and
+supports inversion.""" def __init__( self, rates_path: Path | None = None, ttl_seconds: int | None = None, storage:
+
+JsonStorage | None = None, ) -> None: settings = SettingsLoader() self._rates_path =
+rates_path or settings.rates_path self._ttl_seconds
+= int(ttl_seconds if ttl_seconds is not None else settings.rates_ttl_seconds) self._storage =
+
+storage or JsonStorage() self._storage.ensure_json(self._rates_path, default={"pairs":
+{}, "last_refresh": None}) def _load(self) -> dict[str, Any]: raw = self._storage.load_json(self._rates_path, default=
+
+{"pairs": {}, "last_refresh": None}) if not isinstance(raw, dict): return {"pairs": {}, "last_refresh": None} pairs =
+raw.get("pairs") if isinstance(raw.get("pairs"), dict) else {} last_refresh = raw.get("last_refresh") return {"pairs":
+pairs, "last_refresh": last_refresh} def is_fresh(self) -> bool: data = self._load() lr =
+
+_parse_dt(data.get("last_refresh")) if lr is None: return False age = (_utc_now() - lr).total_seconds() return age
+<= self._ttl_seconds def get_rate(self, from_code: str, to_code: str) -> RateLookup: from_code
+
+= str(from_code).strip().upper() to_code
+= str(to_code).strip().upper() if not from_code or not to_code: raise CurrencyNotFoundError(f"{from_code}->{to_code}")
+data = self._load() pairs: dict[str, Any] = data["pairs"] stale = not self.is_fresh() pair = f"{from_code}_{to_code}" rev
+
+= f"{to_code}_{from_code}" if pair in pairs: info = pairs[pair] rate = float(info.get("rate")) updated =
+_parse_dt(info.get("updated_at")) or _parse_dt(data.get("last_refresh")) source
+
+= str(info.get("source")) if info.get("source") else None return RateLookup(rate=rate, updated_at=updated, source=source,
+stale=stale) if rev in pairs: info = pairs[rev] rate_raw = float(info.get("rate")) if rate_raw
+== 0: return RateLookup(rate=None, updated_at=None, source=None, stale=stale) rate = 1.0 / rate_raw updated =
+
+_parse_dt(info.get("updated_at")) or _parse_dt(data.get("last_refresh")) source
+= str(info.get("source")) if info.get("source") else None return RateLookup(rate=rate, updated_at=updated, source=source,
+
+stale=stale) return RateLookup(rate=None, updated_at=_parse_dt(data.get("last_refresh")), source=None, stale=stale)
+
+Parser Service
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/parser_service/init.py
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/parser_service/config.py
+
+from __future__ import annotations import os from dataclasses import dataclass from valutatrade_hub.infra.settings import Set
+
+base_fiat_currency: str fiat_currencies: tuple[str, ...] crypto_currencies: tuple[str, ...] crypto_id_map: dict[str, str]
+request_timeout: int exchangerate_api_key: str | None coingecko_api_key: str | None @classmethod def from_env(cls) -
+
+> "ParserConfig": s = SettingsLoader() return cls( base_fiat_currency=s.base_currency, fiat_currencies=s.fiat_currencies,
+crypto_currencies=s.crypto_currencies, crypto_id_map={ "BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana", },
+request_timeout=s.request_timeout, exchangerate_api_key=os.getenv("EXCHANGERATE_API_KEY"),
+
+coingecko_api_key=os.getenv("COINGECKO_API_KEY"), )
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/parser_service/api_clients.py
+
+from __future__ import annotations import time from abc import ABC, abstractmethod from datetime import datetime,
+
+timezone from email.utils import parsedate_to_datetime from typing import Any import requests from valutatrade_hub.exceptions 
+datetime) -
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+6/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+> str: return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") class BaseApiClient(ABC): 
+
+-> tuple[dict[str, float], str, dict[str, Any]]: """ Return: (rates_map, updated_at_iso, meta) rates_map unified format:
+{"BTC_USD": 59337.21, ...} """ raise NotImplementedError @property @abstractmethod def source_name(self) -
+> str: raise NotImplementedError class CoinGeckoClient(BaseApiClient): def __init__(self, config: ParserConfig) -
+
+> None: self._config = config self._url = "https://api.coingecko.com/api/v3/simple/price" @property def source_name(self)
+-> str: return "CoinGecko" def fetch_rates(self) -> tuple[dict[str, float], str, dict[str, Any]]: ids =
+
+[] for code in self._config.crypto_currencies: cg_id = self._config.crypto_id_map.get(code) if cg_id:
+ids.append(cg_id) if not ids: return {}, _iso(datetime.now(timezone.utc)), {"status_code": None} params =
+{"ids": ",".join(ids), "vs_currencies": self._config.base_fiat_currency.lower()} headers: dict[str, str] =
+
+{} if self._config.coingecko_api_key: headers["x-cg-pro-api-key"] = self._config.coingecko_api_key start =
+time.perf_counter() try: resp = requests.get(self._url, params=params, headers=headers,
+
+timeout=self._config.request_timeout) except requests.RequestException as exc: raise ApiRequestError(f"{self.source_name}:
+network error: {exc}") from exc ms = int((time.perf_counter() - start) * 1000) if resp.status_code
+!= 200: raise ApiRequestError(f"{self.source_name}: HTTP {resp.status_code}") data = resp.json() rates: dict[str, float] =
+
+{} vs = self._config.base_fiat_currency.upper() for code,
+cg_id in self._config.crypto_id_map.items(): if cg_id not in data: continue val =
+data[cg_id].get(vs.lower()) if isinstance(val, (int, float)): rates[f"{code}_{vs}"] = float(val) updated_at =
+
+_iso(datetime.now(timezone.utc)) meta = {"request_ms": ms, "status_code": resp.status_code, "etag":
+resp.headers.get("ETag")} return rates, updated_at, meta class ExchangeRateApiClient(BaseApiClient): def __init__(self,
+
+config: ParserConfig) -> None: self._config = config self._base_url = "https://v6.exchangerate-
+api.com/v6" @property def source_name(self) -> str: return "ExchangeRate-API" def fetch_rates(self) -
+> tuple[dict[str, float], str, dict[str, Any]]: if not self._config.exchangerate_api_key: raise ApiRequestError("ExchangeRate
+
+API: missing EXCHANGERATE_API_KEY") base = self._config.base_fiat_currency.upper() url = f"
+{self._base_url}/{self._config.exchangerate_api_key}/latest/{base}" start = time.perf_counter() try: resp =
+
+requests.get(url, timeout=self._config.request_timeout) except requests.RequestException as exc: raise ApiRequestError(f"
+{self.source_name}: network error: {exc}") from exc ms = int((time.perf_counter() - start) * 1000) if resp.status_code
+!= 200: raise ApiRequestError(f"{self.source_name}: HTTP {resp.status_code}") payload =
+
+resp.json() if payload.get("result") != "success": raise ApiRequestError(f"{self.source_name}: bad response") rates_raw =
+payload.get("conversion_rates") or payload.get("rates") or {} # API gives: 1 USD = 0.927 EUR; we store EUR_USD (1 EUR in
+
+USD) => invert out: dict[str, float] = {} for code in self._config.fiat_currencies: if code.upper() == base: continue val
+= rates_raw.get(code.upper()) if isinstance(val, (int, float)) and float(val) != 0.0: out[f"{code.upper()}_{base}"]
+= 1.0 / float(val) dt_str = payload.get("time_last_update_utc") dt =
+
+parsedate_to_datetime(dt_str) if isinstance(dt_str, str) else datetime.now(timezone.utc) updated_at = _iso(dt) meta =
+{"request_ms": ms, "status_code": resp.status_code, "etag": resp.headers.get("ETag")} return out, updated_at, meta
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/parser_service/storage.py
+
+from __future__ import annotations from dataclasses import dataclass from datetime import datetime,
+timezone from pathlib import Path from typing import Any from valutatrade_hub.infra.storage import JsonStorage def _utc_iso_n
+-
+
+> str: return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") @dataclass(frozen=True) cl
+pair: str from_currency: str to_currency: str rate: float timestamp: str source: str meta: dict[str, Any] @property def recor
+
+-> str: return f"{self.pair}_{self.timestamp}" class ParserStorage: """Stores snapshot rates.json + history
+exchange_rates.json (list) with atomic writes.""" def __init__(self, rates_path: Path, history_path: Path, storage:
+JsonStorage | None = None) -> None: self._rates_path = rates_path self._history_path = history_path self._storage =
+
+storage or JsonStorage() self._storage.ensure_json(self._rates_path, default={"pairs":
+{}, "last_refresh": None}) self._storage.ensure_json(self._history_path, default=[]) def write_snapshot(self,
+
+pairs: dict[str, dict[str, Any]], last_refresh: str | None = None) -> None: payload = {"pairs": pairs, "last_refresh":
+last_refresh or _utc_iso_now()} self._storage.save_json(self._rates_path, payload) def append_history(self,
+records: list[HistoryRecord]) -> None: existing = self._storage.load_json(self._history_path, default=
+
+[]) if not isinstance(existing, list): existing = [] existing_ids =
+{str(r.get("id")) for r in existing if isinstance(r, dict) and r.get("id")} for rec in records: if rec.record_id in existing_
+
+{ "id": rec.record_id, "from_currency": rec.from_currency, "to_currency": rec.to_currency, "rate": rec.rate, "timestamp":
+rec.timestamp, "source": rec.source, "meta": rec.meta, } )
+existing_ids.add(rec.record_id) self._storage.save_json(self._history_path, existing)
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/parser_service/updater.py
+
+from __future__ import annotations import logging from dataclasses import dataclass from datetime import datetime,
+timezone from typing import Any from valutatrade_hub.exceptions import ApiRequestError from valutatrade_hub.parser_service.ap
+
+ParserStorage def _utc_iso_now() -
+> str: return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z") @dataclass(frozen=True) cl
+total_rates: int last_refresh: str errors: list[str] class RatesUpdater: def __init__(self, storage: ParserStorage,
+
+clients: list[BaseApiClient]) -> None: self._storage = storage self._clients = clients self._logger =
+logging.getLogger("valutatrade.parser") def run_update(self, source: str | None = None) ->
+
+UpdateReport: self._logger.info("Starting rates update...") src_filter =
+source.strip().lower() if source else None merged_pairs: dict[str, dict[str, Any]] = {} history: list[HistoryRecord] = []
+errors: list[str] = [] for client in self._clients: name =
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+7/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+client.source_name if src_filter and src_filter not in name.lower(): continue self._logger.info("Fetching from %s...",
+name) try: rates, updated_at, meta = client.fetch_rates() except ApiRequestError as exc: msg = f"Failed to fetch
+from {name}: {exc}" self._logger.error(msg) errors.append(msg) continue self._logger.info("OK (%s
+
+rates)", len(rates)) for pair, rate in rates.items(): cur = merged_pairs.get(pair) # "Update wins if updated_at is
+newer" if cur is None or str(cur.get("updated_at", "")) < updated_at: merged_pairs[pair] =
+
+{"rate": float(rate), "updated_at": updated_at, "source": name} from_cur, to_cur = pair.split("_", 1) history.append(
+HistoryRecord( pair=pair, from_currency=from_cur, to_currency=to_cur, rate=float(rate), timestamp=updated_at, source=name,
+meta=dict(meta), ) ) last_refresh = _utc_iso_now() if merged_pairs: self._logger.info("Writing %s rates to
+
+rates.json...", len(merged_pairs)) self._storage.write_snapshot(pairs=merged_pairs,
+last_refresh=last_refresh) self._storage.append_history(history) if errors and merged_pairs: self._logger.info("Update
+
+completed with errors.") elif errors and not merged_pairs: raise ApiRequestError("All sources failed. Check
+logs/parser.log") else: self._logger.info("Update successful.") return UpdateReport(total_rates=len(merged_pairs),
+last_refresh=last_refresh, errors=errors)
+
+CLI
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/cli/init.py
+
+finalproject_<фамилия>_<группа>/valutatrade_hub/cli/interface.py
+
+from __future__ import annotations import argparse from datetime import datetime from typing import Any from prettytable impo
+
+CurrencyNotFoundError,
+InsufficientFundsError from valutatrade_hub.infra.rate_cache import RateCache from valutatrade_hub.infra.settings import Sett
+ExchangeRateApiClient from valutatrade_hub.parser_service.config import ParserConfig from valutatrade_hub.parser_service.stor
+
+datetime | None) -
+> str: if dt is None: return "N/A" return dt.replace(microsecond=0).isoformat().replace("+00:00", "Z") def build_parser()
+
+-> argparse.ArgumentParser: p = argparse.ArgumentParser(prog="project", description="ValutaTrade Hub") sub =
+p.add_subparsers(dest="cmd", required=True) r = sub.add_parser("register", help="Register new user") r.add_argument("--
+username", required=True) r.add_argument("--password", required=True) l = sub.add_parser("login", help="Login user")
+
+l.add_argument("--username", required=True) l.add_argument("--password", required=True)
+sub.add_parser("logout", help="Logout user") sp = sub.add_parser("show-portfolio", help="Show portfolio")
+
+sp.add_argument("--base", default=None) b = sub.add_parser("buy", help="Buy currency") b.add_argument("--currency",
+required=True) b.add_argument("--amount", required=True, type=float) s = sub.add_parser("sell", help="Sell currency")
+s.add_argument("--currency", required=True) s.add_argument("--amount", required=True, type=float) s.add_argument("--mode",
+
+choices=["strict", "compat"], default="strict") gr = sub.add_parser("get-rate", help="Get rate from->to")
+gr.add_argument("--from", dest="from_code", required=True) gr.add_argument("--to", dest="to_code", required=True) ur =
+
+sub.add_parser("update-rates", help="Update rates cache using Parser Service") ur.add_argument("--source", choices=
+["coingecko", "exchangerate"], default=None) sr = sub.add_parser("show-rates", help="Show cached rates with filters")
+sr.add_argument("--currency", default=None) sr.add_argument("--top", type=int, default=None) sr.add_argument("--base",
+
+default=None) return p def _print_portfolio(view: Any) -> None: print(f"Портфель пользователя '{view.username}'
+(база: {view.base}):") if not view.lines: print("Портфель
+пуст.") return for line in view.lines: if line.value_in_base is None: print(f"- {line.code}: {line.balance:.4f} →
+
+N/A") else: digits = 4 if line.code in ("BTC", "ETH", "SOL") else 2 print(f"- {line.code}: {line.balance:.{digits}f}
+→ {format_money(line.value_in_base)} {view.base}") print("---------------------------------
+
+") print(f"ИТОГО: {format_money(view.total)} {view.base}") def _show_rates(settings: SettingsLoader) -> int: cache =
+RateCache(rates_path=settings.rates_path, ttl_seconds=settings.rates_ttl_seconds) data =
+JsonStorage().load_json(settings.rates_path, default={"pairs": {}, "last_refresh": None}) pairs =
+
+data.get("pairs") if isinstance(data, dict) else {} last_refresh = data.get("last_refresh") if not pairs: print("Локальный
+кеш курсов пуст. Выполните 'update-rates', чтобы загрузить данные.") return 0 print(f"Rates from cache (updated
+
+at {last_refresh}):") for k, v in sorted(pairs.items()): print(f"-
+ {k}: {v.get('rate')}") if not cache.is_fresh(): print("Внимание: кеш устарел. Обновите курсы: update-
+rates") return 0 def _show_rates_filtered(settings: SettingsLoader, currency: str | None, top: int | None, base: str |
+
+ None) -> int: store = JsonStorage() data = store.load_json(settings.rates_path, default={"pairs":
+{}, "last_refresh": None}) if not isinstance(data, dict) or not isinstance(data.get("pairs"), dict) or not data["pairs"]: pri
+
+кеш курсов пуст. Выполните 'update-rates', чтобы загрузить данные.") return 0 pairs: dict[str, dict[str, Any]] =
+data["pairs"] last_refresh = data.get("last_refresh") base = (base or "USD").strip().upper() rows: list[tuple[str, float]]
+= [] for pair, info in pairs.items(): rate = info.get("rate") if not isinstance(rate,
+
+(int, float)): continue rows.append((pair, float(rate))) if currency: c = currency.strip().upper() rows =
+[r for r in rows if r[0].startswith(f"{c}_") or r[0].endswith(f"_{c}")] if not rows: print(f"Курс для '{currency}' не
+
+найден в кеше.") return 0 # For --top: consider only crypto->USD pairs as "most expensive crypto" if top is not None:
+crypto_set = set(settings.crypto_currencies) rows = [r for r in rows if r[0].endswith("_USD") and r[0].split("_", 1)
+[0] in crypto_set] rows.sort(key=lambda x: x[1], reverse=True) rows = rows[: max(0, top)] # Present print(f"Rates from
+
+cache (updated at {last_refresh}):") tbl = PrettyTable() tbl.field_names = ["PAIR", f"RATE (base={base})"] for pair,
+rate in rows: # If requested base != USD, attempt conversion where possible: shown = rate if base != "USD": # Convert
+
+X_USD to X_base using base_USD (stored as BASE_USD, i.e., 1 BASE in USD) if pair.endswith("_USD"): from_cur =
+pair.split("_", 1)[0] base_pair = f"{base}_USD" base_info =
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+8/9
+
+14.01.2026, 00:58
+
+МИФИ-1-Python-3 - Проект ValutaTrade Hub
+
+pairs.get(base_pair) if base_info and isinstance(base_info.get("rate"), (int, float)) and float(base_info["rate"]) != 0.0:
+
+shown = rate / float(base_info["rate"]) pair = f"{from_cur}_{base}" else: # cannot convert, keep
+original pass tbl.add_row([pair, shown]) print(tbl) cache = RateCache(rates_path=settings.rates_path,
+ttl_seconds=settings.rates_ttl_seconds) if not cache.is_fresh(): print("Внимание: кеш устарел. Обновите курсы: update-
+
+rates") return 0 def main() -> None: configure_logging() settings = SettingsLoader() storage = JsonStorage() rate_cache =
+RateCache(rates_path=settings.rates_path, ttl_seconds=settings.rates_ttl_seconds, storage=storage) core =
+
+CoreService(settings=settings, storage=storage, rate_cache=rate_cache) parser = build_parser() args =
+parser.parse_args() try: if args.cmd == "register": print(core.register(username=args.username,
+password=args.password)) return if args.cmd == "login": print(core.login(username=args.username,
+
+password=args.password)) return if args.cmd == "logout": print(core.logout()) return if args.cmd == "show-portfolio": view
+= core.show_portfolio(base=args.base) _print_portfolio(view) return if args.cmd == "buy": res =
+
+core.buy(currency_code=args.currency, amount=args.amount, base=settings.base_currency) if res.stale_rate: print("Внимание:
+курс устарел. Рекомендуется выполнить update-rates.") print( f"Покупка
+выполнена: {res.amount:.4f} {res.currency_code} " f"по курсу {res.rate:.2f} {res.base}/{res.currency_code}"
+
+) print(f"Списано: {format_money(res.cost_in_base or 0.0)} {res.base}") print("Изменения в портфеле:") print(f"-
+ {res.currency_code}: было {res.before_balance:.4f} →
+
+стало {res.after_balance:.4f}") if res.base_before is not None and res.base_after is not None: print(f"- {res.base}:
+было {format_money(res.base_before)} → стало {format_money(res.base_after)}") return if args.cmd == "sell": res =
+core.sell( currency_code=args.currency, amount=args.amount, base=settings.base_currency, mode=args.mode,
+
+) if res.stale_rate: print("Внимание: курс устарел. Рекомендуется выполнить update-rates.") print( f"Продажа
+выполнена: {res.amount:.4f} {res.currency_code} " f"по курсу {res.rate:.2f} {res.base}/{res.currency_code}"
+) print(f"Зачислено: {format_money(res.cost_in_base or 0.0)} {res.base}") print("Изменения в портфеле:") print(f"-
+
+ {res.currency_code}: было {res.before_balance:.4f} →
+стало {res.after_balance:.4f}") if res.base_before is not None and res.base_after is not None: print(f"- {res.base}:
+
+было {format_money(res.base_before)} → стало {format_money(res.base_after)}") return if args.cmd == "get-rate": lookup =
+core.get_rate(from_code=args.from_code,
+to_code=args.to_code) if lookup.rate is None: print(f"Курс {args.from_code.upper()}→{args.to_code.upper()} недоступен.
+
+Обновите курсы: update-rates") return st = " (устарел)" if lookup.stale else "" print( f"Курс {args.from_code.upper()}
+→{args.to_code.upper()}: {lookup.rate:.8f} " f"(обновлено: {_fmt_dt(lookup.updated_at)}){st}" ) # Show inverse if
+
+possible if lookup.rate != 0: inv = 1.0 / lookup.rate print(f"Обратный курс {args.to_code.upper()}
+→{args.from_code.upper()}: {inv:.8f}") return if args.cmd == "update-rates": cfg = ParserConfig.from_env() ps =
+ParserStorage( rates_path=settings.rates_path, history_path=settings.exchange_rates_path, storage=storage, ) clients =
+
+[CoinGeckoClient(cfg), ExchangeRateApiClient(cfg)] updater = RatesUpdater(storage=ps, clients=clients) report =
+updater.run_update(source=args.source) if report.errors: print("Update completed with errors. Check logs/parser.log for
+
+details.") else: print( f"Update successful. Total rates updated: {report.total_rates}. " f"Last
+refresh: {report.last_refresh}" ) return if args.cmd == "show-rates": return_code = _show_rates_filtered(settings,
+args.currency, args.top, args.base) if return_code
+
+!= 0: raise SystemExit(return_code) return except InsufficientFundsError as exc: print(str(exc)) except CurrencyNotFoundError 
+используйте поддерживаемые коды
+
+(USD/EUR/GBP/RUB/BTC/ETH/SOL).") except ApiRequestError as exc: print(str(exc)) print("Подсказка: проверьте сеть/ключи и
+повторите позже.") except PermissionError as exc: print(str(exc)) except ValueError as exc: print(str(exc))
+
+Tests
+
+finalproject_<фамилия>_<группа>/tests/test_wallet.py
+
+import pytest from valutatrade_hub.core.models import Wallet from valutatrade_hub.exceptions import InsufficientFundsError de
+
+-> None: w = Wallet(currency_code="BTC", balance=0.01) with pytest.raises(InsufficientFundsError): w.withdraw(0.02)
+
+finalproject_<фамилия>_<группа>/tests/test_currencies.py
+
+import pytest from valutatrade_hub.core.currencies import get_currency from valutatrade_hub.exceptions import CurrencyNotFoun
+
+-> None: with pytest.raises(CurrencyNotFoundError): _ = get_currency("ABC")
+
+finalproject_<фамилия>_<группа>/tests/test_rate_cache.py
+
+from __future__ import annotations import json from datetime import datetime, timedelta,
+timezone from pathlib import Path from valutatrade_hub.infra.rate_cache import RateCache from valutatrade_hub.infra.storage i
+
+Path) -> None: rates_path = tmp_path / "rates.json" lr = (datetime.now(timezone.utc) -
+timedelta(seconds=10)).replace(microsecond=0).isoformat().replace("+00:00", "Z") payload = { "pairs": { "BTC_USD":
+
+{"rate": 60000.0, "updated_at": lr, "source": "CoinGecko"}, }, "last_refresh": lr, }
+rates_path.write_text(json.dumps(payload), encoding="utf-8") cache = RateCache(rates_path=rates_path, ttl_seconds=1,
+storage=JsonStorage()) assert cache.is_fresh() is False
+
+ﬁle:///Users/yaroslav/Documents/Мифи/python/dz3/download/МИФИ-1-Python-3 - Проект ValutaTrade Hub.html
+
+9/9
+
+

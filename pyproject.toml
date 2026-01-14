@@ -1,0 +1,31 @@
+[tool.poetry]
+name = "finalproject_yaroslav"
+version = "0.1.0"
+description = "ValutaTrade Hub — консольный симулятор валютного портфеля с парсером курсов."
+authors = ["Yaroslav <yaroslav@example.com>"]
+readme = "README.md"
+packages = [{ include = "valutatrade_hub" }]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<4.0"
+prettytable = "^3.10.0"
+requests = "^2.32.3"
+python-dotenv = "^1.0.1"
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.7.0"
+pytest = "^8.3.4"
+
+[tool.poetry.scripts]
+project = "valutatrade_hub.cli.interface:main"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "C90", "N", "D", "UP", "B", "A"]
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

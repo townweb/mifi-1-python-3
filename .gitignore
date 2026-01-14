@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+.DS_Store
+*.log
+logs/
+*.cast~
+*.tmp
+.idea

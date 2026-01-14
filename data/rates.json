@@ -1,0 +1,20 @@
+{
+  "pairs": {
+    "BTC_USD": {
+      "rate": 60000.0,
+      "updated_at": "2026-01-13T22:34:50Z",
+      "source": "Seed"
+    },
+    "ETH_USD": {
+      "rate": 3500.0,
+      "updated_at": "2026-01-13T22:34:50Z",
+      "source": "Seed"
+    },
+    "EUR_USD": {
+      "rate": 1.07,
+      "updated_at": "2026-01-13T22:34:50Z",
+      "source": "Seed"
+    }
+  },
+  "last_refresh": "2026-01-13T22:34:50Z"
+}
