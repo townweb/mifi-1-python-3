@@ -37,6 +37,8 @@ make publish           # dry-run публикации
 - `update-rates [--source coingecko|exchangerate]`
 - `show-rates [--currency BTC] [--top 3] [--base EUR]`
 
+Демо (asciinema): https://asciinema.org/a/QczVWfmBJRpHNJeC
+
 Служебные команды в REPL:  
 - `help` — показать справку  
 - `exit` / `quit` или Ctrl+D — выйти

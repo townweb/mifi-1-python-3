@@ -1,35 +1,35 @@
 {
   "pairs": {
     "BTC_USD": {
-      "rate": 95093.0,
-      "updated_at": "2026-01-14T08:37:36Z",
-      "source": "CoinGecko"
+      "rate": 50000.0,
+      "updated_at": "2026-01-14T09:15:02Z",
+      "source": "Seed"
     },
     "ETH_USD": {
-      "rate": 3330.87,
-      "updated_at": "2026-01-14T08:37:36Z",
-      "source": "CoinGecko"
+      "rate": 3000.0,
+      "updated_at": "2026-01-14T09:15:02Z",
+      "source": "Seed"
     },
     "SOL_USD": {
-      "rate": 144.78,
-      "updated_at": "2026-01-14T08:37:36Z",
-      "source": "CoinGecko"
+      "rate": 100.0,
+      "updated_at": "2026-01-14T09:15:02Z",
+      "source": "Seed"
     },
     "EUR_USD": {
-      "rate": 1.165093790050099,
-      "updated_at": "2026-01-14T00:00:02Z",
-      "source": "ExchangeRate-API"
+      "rate": 1.1,
+      "updated_at": "2026-01-14T09:15:02Z",
+      "source": "Seed"
     },
     "GBP_USD": {
-      "rate": 1.3440860215053763,
-      "updated_at": "2026-01-14T00:00:02Z",
-      "source": "ExchangeRate-API"
+      "rate": 1.3,
+      "updated_at": "2026-01-14T09:15:02Z",
+      "source": "Seed"
     },
     "RUB_USD": {
-      "rate": 0.012685686739651652,
-      "updated_at": "2026-01-14T00:00:02Z",
-      "source": "ExchangeRate-API"
+      "rate": 0.013,
+      "updated_at": "2026-01-14T09:15:02Z",
+      "source": "Seed"
     }
   },
-  "last_refresh": "2026-01-14T08:37:37Z"
+  "last_refresh": "2026-01-14T09:15:02Z"
 }
